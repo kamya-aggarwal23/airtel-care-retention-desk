@@ -103,8 +103,6 @@ pip install -r requirements.txt
 
 ### Part A — Ingestion, Validation and Cleaning
 
-Run the following commands from the repository root:
-
 ```powershell
 python generate_data.py
 python part_a_ingest.py
@@ -123,7 +121,16 @@ python part_b_reconcile.py
 
 The database script creates and populates the SQLite database, tests its constraints and records database counts. The query script executes the nine named SQL queries. The reconciliation script compares SQL results with pandas and DuckDB and records engine execution times.
 
-The remaining execution commands will be added as the corresponding parts are completed.
+### Part C — Statistical Analysis and Visualization
+
+```powershell
+python part_c_stats.py
+pytest -q tests/test_charts.py
+```
+
+The statistical analysis script generates descriptive statistics, outlier reports, sampling comparisons, CLT results, hypothesis tests, confidence intervals and simulated error rates.
+
+The chart module generates three visualizations: city-wise resolution time, resolution-time distribution and subscriber feature correlations. Automated tests verify the chart requirements.
 
 ## 5. Part A — Ingest, Validate and Clean
 
@@ -183,10 +190,89 @@ Five invalid insert attempts were tested to verify that the database constraints
 
 5. **fk_unknown_subscriber:** Attempted to insert a ticket for subscriber ID `S9999`, which does not exist in the subscribers table. The foreign key constraint prevented an orphan ticket. Without it, support tickets could not be reliably linked to subscriber records, affecting customer-care analysis.
 
-## 7. Trade-off Ledger — Parts A and B
+## 7. Part C — Statistical Evidence
+
+Part C evaluates customer-care performance using the 3,492 closed tickets from the cleaned ticket dataset. It uses descriptive statistics, sampling, hypothesis testing, confidence intervals and visualizations to assess resolution times and the reliability of the findings.
+
+### C-1. Hypothesis Testing
+
+Five hypothesis tests were performed at a significance level of 0.05.
+
+| Test | Null Hypothesis (H0) | Alternative Hypothesis (H1) | Test Used | Result |
+|---|---|---|---|---|
+| T1 | Mean resolution time is 24 hours. | Mean resolution time is different from 24 hours. | One-sample t-test | Reject H0 |
+| T2 | Weekday and weekend mean resolution times are equal. | Their mean resolution times are different. | Independent two-sample t-test | Fail to reject H0 |
+| T3 | Mean difference between before and after agent hours is zero. | Mean difference is not zero. | Paired t-test | Reject H0 |
+| T4 | Mean resolution time is equal across the four metro cities. | At least one city has a different mean. | One-way ANOVA | Reject H0 |
+| T5 | Channel mix does not depend on city. | Channel mix depends on city. | Chi-square test of independence | Reject H0 |
+
+**Interpretation:**
+
+- **T1:** The one-sample t-test was selected because one population mean was compared with a fixed 24-hour benchmark. The statistic was 7.30, so the average resolution time is significantly different from 24 hours.
+- **T2:** An independent two-sample t-test was appropriate because weekday and weekend tickets are separate groups. The statistic was -1.34, and the test failed to reject the null hypothesis. There is insufficient evidence of a difference in their mean resolution times.
+- **T3:** A paired t-test was selected because before-and-after measurements belong to the same 30 agents. The statistic was 4.82, indicating a statistically significant average difference.
+- **T4:** ANOVA was used instead of multiple two-group tests because four city means were being compared. The statistic was 12.38, indicating that at least one city has a different mean resolution time.
+- **T5:** A chi-square test was appropriate because both city and channel are categorical variables. The statistic was 42.39, indicating that channel distribution is associated with city.
+
+### C-2. Trade-off — Sample Size, Type I Error and Statistical Power
+
+I simulated 2,000 studies for each scenario to compare the effect of sample size on Type I error and statistical power.
+
+| True Mean (hours) | Sample Size | Rejection Rate |
+|---:|---:|---:|
+| 24 | 40 | 0.0685 |
+| 28 | 40 | 0.2600 |
+| 24 | 160 | 0.0555 |
+| 28 | 160 | 0.8915 |
+
+When the true mean is 24 hours, the rejection rate estimates the Type I error rate. It was 6.85% for a sample of 40 tickets and 5.55% for a sample of 160 tickets.
+
+When the true mean is 28 hours, the rejection rate measures statistical power. Power increased from 26% with 40 tickets to 89.15% with 160 tickets.
+
+I would prefer a sample size of 160 because it provides much higher power to detect a difference from the 24-hour benchmark. However, it requires reviewing 120 additional tickets per study compared with a sample of 40. The larger sample therefore improves the reliability of detecting a real difference but increases the review workload.
+
+### C-3. Charts and Their Business Purpose
+
+Three charts were created to communicate statistical findings to different audiences.
+
+1. **City-wise Resolution Time Bar Chart**
+   - Audience: Customer-care managers.
+   - Message: Hyderabad has the highest average resolution time at approximately 30.12 hours, compared with Bengaluru at 23.55 hours.
+   - Reason for chart choice: A bar chart makes it easy to compare average resolution times across the four cities and identify locations that may require operational attention.
+
+2. **Resolution-Time Distribution Histogram**
+   - Audience: Customer-care operations and performance analysts.
+   - Message: The 3,492 closed tickets have a mean resolution time of 26.07 hours and a median of 21.9 hours, with a positively skewed distribution of approximately 2.06.
+   - Reason for chart choice: A histogram displays the distribution of resolution times and makes skewness and unusually long resolution times easier to identify.
+
+3. **Subscriber Feature Correlation Heatmap**
+   - Audience: Data analysts and machine-learning teams.
+   - Message: The heatmap displays pairwise correlations among the 12 numeric subscriber features.
+   - Reason for chart choice: A heatmap uses colour intensity to show the direction and strength of relationships between numerical features, helping analysts inspect potential relationships before modelling.
+
+### C-4. Trade-off — Outlier Detection and Manual Review
+
+I compared four outlier-detection rules using the upper IQR fence and the population-standard-deviation z-score rule.
+
+| Outlier Rule | Tickets Flagged |
+|---|---:|
+| IQR, multiplier 1.0 | 254 |
+| IQR, multiplier 1.5 | 160 |
+| IQR, multiplier 3.0 | 34 |
+| Z-score, threshold 3 | 64 |
+
+I would choose the IQR rule with a multiplier of 1.5 for manual review because it flags 160 tickets. It provides a balance between identifying unusually slow tickets and keeping the review workload manageable.
+
+A stricter IQR multiplier of 3.0 would flag only 34 tickets, reducing the workload but potentially missing slower tickets that deserve investigation. A looser multiplier of 1.0 would flag 254 tickets, increasing the likelihood of reviewing less unusual cases and adding 94 tickets compared with the selected rule.
+
+The z-score rule flags 64 tickets and provides another alternative, but it uses the population mean and standard deviation and can be more sensitive to the skewed distribution of resolution times.
+
+## 8. Trade-off Ledger — Parts A, B and C
 
 | Task | Alternatives Compared | Measured Numbers and File | Choice | What It Costs |
 |---|---|---|---|---|
 | A-2: Monthly charges imputation | Global mean, global median and plan-wise median | MAE: INR 194.38, INR 187.15 and INR 50.25; `outputs/imputation_experiment.csv` | Plan-wise median | Requires sufficient records within each plan category to calculate reliable medians. |
 | B-1: SQL engine selection | SQLite, pandas and DuckDB | Q07: 0.031901, 0.024449 and 0.031092 seconds; Q08: 0.092955, 1.791776 and 0.089399 seconds; `outputs/engine_comparison.csv` | DuckDB for large-scale analytical queries | The small-dataset timings do not prove performance at 100 million rows; actual large-scale benchmarking is still needed. |
+| C-2: Sample size | 40 versus 160 tickets | Type I error: 0.0685 versus 0.0555; power: 0.26 versus 0.8915; `outputs/error_rates.csv` | 160 tickets | Requires 120 additional tickets to be reviewed per study. |
+| C-4: Outlier detection | IQR multipliers 1.0, 1.5 and 3.0; z-score 3 | 254, 160, 34 and 64 tickets; `outputs/outliers.csv` | IQR multiplier 1.5 | More tickets require manual review than under stricter rules, but fewer unusual cases are missed. |
 
